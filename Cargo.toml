@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = [
+    "llam",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "Apache-2.0"
+authors = ["Feralthedogg"]
+repository = "https://github.com/Feralthedogg/LLAM"
+homepage = "https://github.com/Feralthedogg/LLAM"

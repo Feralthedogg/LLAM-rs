@@ -1,0 +1,24 @@
+[package]
+name = "llam"
+description = "Safe, Go-style Rust bindings for the LLAM runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+links = "llam_runtime"
+readme = "README.md"
+keywords = ["llam", "runtime", "fibers", "concurrency", "ffi"]
+categories = ["asynchronous", "concurrency", "network-programming"]
+
+[dependencies]
+libc = "0.2"
+socket2 = "0.5"
+
+[build-dependencies]
+
+[[bench]]
+name = "runtime_bench"
+harness = false

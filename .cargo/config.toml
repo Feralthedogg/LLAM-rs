@@ -1,0 +1,6 @@
+[alias]
+chat-server = ["run", "-p", "llam", "--example", "chat_server", "--"]
+tcp-echo = ["run", "-p", "llam", "--example", "tcp_echo"]
+hello = ["run", "-p", "llam", "--example", "hello"]
+llam-bench = ["run", "-p", "llam", "--bin", "llam-rs-bench", "--"]
+llam-stress = ["run", "-p", "llam", "--bin", "llam-rs-stress", "--"]

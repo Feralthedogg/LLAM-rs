@@ -1,0 +1,96 @@
+name: LLAM-rs
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      stress_seconds:
+        description: LLAM-rs stress duration per platform
+        required: false
+        default: "5"
+      stress_workers:
+        description: LLAM-rs stress worker count per platform
+        required: false
+        default: "64"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            runner: ubuntu-24.04
+          - name: linux-aarch64
+            runner: ubuntu-24.04-arm
+          - name: macos-aarch64
+            runner: macos-14
+          - name: macos-x86_64
+            runner: macos-15-intel
+          - name: windows-2022-x86_64
+            runner: windows-2022
+          - name: windows-2025-x86_64
+            runner: windows-2025
+
+    env:
+      STRESS_SECONDS: ${{ github.event.inputs.stress_seconds || '5' }}
+      STRESS_WORKERS: ${{ github.event.inputs.stress_workers || '64' }}
+      LLAM_SYS_ROOT: ${{ github.workspace }}/c-runtime
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Checkout LLAM C runtime
+        uses: actions/checkout@v6
+        with:
+          repository: Feralthedogg/LLAM
+          path: c-runtime
+          submodules: recursive
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential ca-certificates cmake git
+
+      - name: Build liburing
+        if: runner.os == 'Linux'
+        run: |
+          git clone --depth 1 https://github.com/axboe/liburing.git /tmp/liburing
+          make -C /tmp/liburing -j"$(nproc)"
+          sudo make -C /tmp/liburing install
+          sudo ldconfig
+
+      - name: Format
+        shell: bash
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        shell: bash
+        run: cargo clippy --workspace --examples --tests --benches -- -D warnings
+
+      - name: Tests
+        shell: bash
+        run: cargo test --workspace
+
+      - name: Benchmark smoke
+        shell: bash
+        run: cargo run -p llam --bin llam-rs-bench -- 2000
+
+      - name: Stress smoke
+        shell: bash
+        run: cargo run -p llam --bin llam-rs-stress -- "$STRESS_SECONDS" "$STRESS_WORKERS"
