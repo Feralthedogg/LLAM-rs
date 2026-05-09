@@ -6,6 +6,7 @@ runtime.
 
 ```bash
 cargo run -p llam --example hello
+cargo run -p llam --example attribute_main
 cargo run -p llam --example tcp_echo
 cargo run -p llam --example chat_server -- 7777
 cargo run -p llam --example chat_server -- --public 7777
@@ -22,4 +23,5 @@ cargo chat-server --public 7777
 ```
 
 The actual example targets live under `llam/examples/` because `llam` is the
-single crate intended for crates.io publication.
+user-facing crate. Procedural macro support lives in `llam-macros` and is
+re-exported as `#[llam::main]` and `#[llam::test]`.

@@ -2,13 +2,17 @@
 resolver = "2"
 members = [
     "llam",
+    "llam-macros",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.3"
 edition = "2021"
 rust-version = "1.82"
 license = "Apache-2.0"
 authors = ["Feralthedogg"]
-repository = "https://github.com/Feralthedogg/LLAM"
+repository = "https://github.com/Feralthedogg/LLAM-rs"
 homepage = "https://github.com/Feralthedogg/LLAM"
+
+[patch.crates-io]
+llam-macros = { path = "llam-macros" }

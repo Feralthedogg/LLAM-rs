@@ -14,6 +14,7 @@ keywords = ["llam", "runtime", "fibers", "concurrency", "ffi"]
 categories = ["asynchronous", "concurrency", "network-programming"]
 
 [dependencies]
+llam-macros = "0.1.3"
 libc = "0.2"
 socket2 = "0.5"
 

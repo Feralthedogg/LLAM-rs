@@ -22,6 +22,7 @@ pub mod time;
 pub use abi::AbiInfo;
 pub use cancel::CancelToken;
 pub use error::{Error, Result};
+pub use llam_macros::{main, test};
 pub use runtime::{Profile, Runtime, RuntimeBuilder, RuntimeHandle, RuntimeStats};
 pub use task::{JoinError, JoinHandle, SpawnOptions, StackClass, TaskBatch, TaskClass, TaskGroup};
 pub use task_local::TaskLocalKey;
