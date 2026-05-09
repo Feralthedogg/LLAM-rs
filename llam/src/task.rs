@@ -112,6 +112,14 @@ impl SpawnOptions {
         &self.raw
     }
 
+    pub(crate) fn raw_for_spawn(&self) -> &sys::llam_spawn_opts_t {
+        &self.raw
+    }
+
+    pub(crate) fn retained_cancel(&self) -> Option<CancelToken> {
+        self.cancel.clone()
+    }
+
     fn set_flag(&mut self, flag: u32, enabled: bool) {
         if enabled {
             self.raw.flags |= flag;
@@ -543,6 +551,14 @@ where
             results.push(handle.join()?);
         }
         Ok(results)
+    }
+
+    pub fn join_results(mut self) -> Vec<std::result::Result<T, JoinError>> {
+        let mut results = Vec::with_capacity(self.handles.len());
+        for handle in self.handles.drain(..) {
+            results.push(handle.join());
+        }
+        results
     }
 }
 

@@ -13,6 +13,7 @@ pub mod fs;
 pub mod io;
 pub mod net;
 pub mod runtime;
+pub mod structured;
 pub mod sync;
 pub mod sys;
 pub mod task;
@@ -20,19 +21,23 @@ pub mod task_local;
 pub mod time;
 
 pub use abi::AbiInfo;
-pub use cancel::CancelToken;
+pub use cancel::{CancelScope, CancelToken};
 pub use error::{Error, Result};
 pub use llam_macros::{main, test};
 pub use runtime::{Profile, Runtime, RuntimeBuilder, RuntimeHandle, RuntimeStats};
+pub use structured::{nursery, scope, try_scope, Nursery, Scope, ScopedJoinHandle};
 pub use task::{JoinError, JoinHandle, SpawnOptions, StackClass, TaskBatch, TaskClass, TaskGroup};
 pub use task_local::TaskLocalKey;
 
 pub mod prelude {
     pub use crate::channel;
     pub use crate::runtime::{Profile, Runtime};
+    pub use crate::structured::{nursery, scope, try_scope, Nursery, Scope, ScopedJoinHandle};
     pub use crate::task::{JoinHandle, SpawnOptions, StackClass, TaskBatch, TaskClass};
     pub use crate::task_local::TaskLocalKey;
-    pub use crate::{select, spawn, try_spawn, Error, Result};
+    pub use crate::{
+        select, spawn, try_select, try_spawn, CancelScope, CancelToken, Error, Result,
+    };
 }
 
 pub mod __private {
@@ -158,6 +163,15 @@ macro_rules! select {
         let mut __llam_select = $crate::channel::Select::new();
         $crate::__llam_select_build!(__llam_select; $($arms)+);
         __llam_select.run()
+    }};
+}
+
+#[macro_export]
+macro_rules! try_select {
+    ($($arms:tt)+) => {{
+        let mut __llam_select = $crate::channel::Select::new();
+        $crate::__llam_select_build!(__llam_select; $($arms)+);
+        __llam_select.try_run()
     }};
 }
 

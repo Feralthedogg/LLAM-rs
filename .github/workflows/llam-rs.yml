@@ -45,7 +45,8 @@ jobs:
     env:
       STRESS_SECONDS: ${{ github.event.inputs.stress_seconds || '5' }}
       STRESS_WORKERS: ${{ github.event.inputs.stress_workers || '64' }}
-      LLAM_SYS_ROOT: ${{ github.workspace }}/c-runtime
+      LLAM_SYS_PREFIX: ${{ github.workspace }}/llam-sdk
+      LLAM_SYS_LINK_KIND: static
 
     steps:
       - uses: actions/checkout@v6
@@ -75,9 +76,44 @@ jobs:
           sudo make -C /tmp/liburing install
           sudo ldconfig
 
+      - name: Build LLAM C SDK (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cmake -S c-runtime -B c-runtime/build/llam-rs \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$LLAM_SYS_PREFIX"
+          cmake --build c-runtime/build/llam-rs -j 4
+          ctest --test-dir c-runtime/build/llam-rs --output-on-failure \
+            -R "test_abi_contract|test_runtime_core|test_connect_io|test_io_buffers|test_shared_load"
+          cmake --install c-runtime/build/llam-rs
+
+      - name: Build LLAM C SDK (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake -S c-runtime -B c-runtime/build/llam-rs -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$env:LLAM_SYS_PREFIX"
+          cmake --build c-runtime/build/llam-rs --config Release --target llam_runtime llam_runtime_shared test_windows_runtime_smoke test_windows_policy test_windows_iocp_io test_windows_handle_io
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          ctest --test-dir c-runtime/build/llam-rs --output-on-failure -C Release -R "test_windows_policy|test_windows_runtime_smoke|test_windows_iocp_io|test_windows_handle_io"
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          cmake --install c-runtime/build/llam-rs --config Release
+
       - name: Format
         shell: bash
         run: cargo fmt --all -- --check
+
+      - name: Package checks
+        shell: bash
+        run: |
+          cargo package -p llam-macros --no-verify
+          # `llam` depends on the published `llam-macros` version. Run
+          # `cargo package -p llam --no-verify` after publishing llam-macros for
+          # the same version.
 
       - name: Clippy
         shell: bash

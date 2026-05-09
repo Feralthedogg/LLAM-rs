@@ -1,7 +1,7 @@
 use crate::io;
 use crate::sys;
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
-use std::io::{Read, Result, Write};
+use std::io::{ErrorKind, Read, Result, Write};
 use std::net::{
     SocketAddr, TcpListener as StdTcpListener, TcpStream as StdTcpStream, ToSocketAddrs,
     UdpSocket as StdUdpSocket,
@@ -41,25 +41,20 @@ pub struct UnixStream {
 impl TcpListener {
     pub fn bind<A: ToSocketAddrs>(addr: A) -> Result<Self> {
         let inner = StdTcpListener::bind(addr)?;
-        inner.set_nonblocking(true)?;
-        Ok(Self { inner })
+        Self::from_std(inner)
     }
 
     pub fn accept(&self) -> Result<(TcpStream, Option<SocketAddr>)> {
-        let fd = unsafe {
-            sys::llam_accept(
-                raw_listener_fd(&self.inner),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        };
-        if sys::fd_is_invalid(fd) {
-            return Err(crate::Error::last().into());
-        }
-        let stream = unsafe { stream_from_fd(fd) };
+        let accepted = io::accept_with_addr(raw_listener_fd(&self.inner))?;
+        let stream = unsafe { stream_from_fd(accepted.fd) };
         stream.set_nonblocking(true)?;
-        let peer = stream.peer_addr().ok();
+        let peer = accepted.addr.or_else(|| stream.peer_addr().ok());
         Ok((TcpStream { inner: stream }, peer))
+    }
+
+    pub fn from_std(inner: StdTcpListener) -> Result<Self> {
+        inner.set_nonblocking(true)?;
+        Ok(Self { inner })
     }
 
     pub fn local_addr(&self) -> Result<SocketAddr> {
@@ -75,8 +70,7 @@ impl TcpStream {
     pub fn connect<A: ToSocketAddrs>(addr: A) -> Result<Self> {
         if unsafe { sys::llam_current_task() }.is_null() {
             let stream = StdTcpStream::connect(addr)?;
-            stream.set_nonblocking(true)?;
-            return Ok(Self { inner: stream });
+            return Self::from_std(stream);
         }
 
         let mut last_error = None;
@@ -96,6 +90,11 @@ impl TcpStream {
 
     pub fn into_std(self) -> StdTcpStream {
         self.inner
+    }
+
+    pub fn from_std(inner: StdTcpStream) -> Result<Self> {
+        inner.set_nonblocking(true)?;
+        Ok(Self { inner })
     }
 
     pub fn peer_addr(&self) -> Result<SocketAddr> {
@@ -158,8 +157,7 @@ impl Write for TcpStream {
 impl UdpSocket {
     pub fn bind<A: ToSocketAddrs>(addr: A) -> Result<Self> {
         let inner = StdUdpSocket::bind(addr)?;
-        inner.set_nonblocking(true)?;
-        Ok(Self { inner })
+        Self::from_std(inner)
     }
 
     pub fn connect<A: ToSocketAddrs>(&self, addr: A) -> Result<()> {
@@ -170,8 +168,36 @@ impl UdpSocket {
         io::write(raw_udp_fd(&self.inner), buf)
     }
 
+    pub fn send_to<A: ToSocketAddrs>(&self, buf: &[u8], addr: A) -> Result<usize> {
+        let mut last_error = None;
+        for addr in addr.to_socket_addrs()? {
+            match self.send_to_one(buf, addr) {
+                Ok(n) => return Ok(n),
+                Err(error) => last_error = Some(error),
+            }
+        }
+        Err(last_error.unwrap_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "no socket address resolved",
+            )
+        }))
+    }
+
     pub fn recv(&self, buf: &mut [u8]) -> Result<usize> {
         io::read(raw_udp_fd(&self.inner), buf)
+    }
+
+    pub fn recv_from(&self, buf: &mut [u8]) -> Result<(usize, SocketAddr)> {
+        loop {
+            match self.inner.recv_from(buf) {
+                Ok(result) => return Ok(result),
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    wait_readable(raw_udp_fd(&self.inner))?;
+                }
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     pub fn local_addr(&self) -> Result<SocketAddr> {
@@ -185,14 +211,29 @@ impl UdpSocket {
     pub fn into_std(self) -> StdUdpSocket {
         self.inner
     }
+
+    pub fn from_std(inner: StdUdpSocket) -> Result<Self> {
+        inner.set_nonblocking(true)?;
+        Ok(Self { inner })
+    }
+
+    fn send_to_one(&self, buf: &[u8], addr: SocketAddr) -> Result<usize> {
+        loop {
+            match self.inner.send_to(buf, addr) {
+                Ok(n) => return Ok(n),
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    wait_writable(raw_udp_fd(&self.inner))?;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
 }
 
 #[cfg(unix)]
 impl UnixListener {
     pub fn bind<P: AsRef<Path>>(path: P) -> Result<Self> {
-        Ok(Self {
-            inner: StdUnixListener::bind(path)?,
-        })
+        Self::from_std(StdUnixListener::bind(path)?)
     }
 
     pub fn accept(&self) -> Result<UnixStream> {
@@ -214,6 +255,11 @@ impl UnixListener {
     pub fn into_std(self) -> StdUnixListener {
         self.inner
     }
+
+    pub fn from_std(inner: StdUnixListener) -> Result<Self> {
+        inner.set_nonblocking(true)?;
+        Ok(Self { inner })
+    }
 }
 
 #[cfg(unix)]
@@ -227,6 +273,23 @@ impl UnixStream {
     pub fn into_std(self) -> StdUnixStream {
         self.inner
     }
+
+    pub fn from_std(inner: StdUnixStream) -> Result<Self> {
+        inner.set_nonblocking(true)?;
+        Ok(Self { inner })
+    }
+}
+
+fn wait_readable(fd: sys::llam_fd_t) -> Result<()> {
+    io::poll_fd(fd, io::READABLE, -1)
+        .map(|_| ())
+        .map_err(std::io::Error::from)
+}
+
+fn wait_writable(fd: sys::llam_fd_t) -> Result<()> {
+    io::poll_fd(fd, io::WRITABLE, -1)
+        .map(|_| ())
+        .map_err(std::io::Error::from)
 }
 
 #[cfg(unix)]

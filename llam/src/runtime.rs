@@ -276,6 +276,26 @@ impl RuntimeStats {
         self.0.io_completions
     }
 
+    pub fn idle_polls(&self) -> u64 {
+        self.0.idle_polls
+    }
+
+    pub fn idle_spin_loops(&self) -> u64 {
+        self.0.idle_spin_loops
+    }
+
+    pub fn idle_spin_hits(&self) -> u64 {
+        self.0.idle_spin_hits
+    }
+
+    pub fn idle_spin_fallbacks(&self) -> u64 {
+        self.0.idle_spin_fallbacks
+    }
+
+    pub fn idle_spin_ns(&self) -> u64 {
+        self.0.idle_spin_ns
+    }
+
     pub fn active_workers(&self) -> u32 {
         self.0.active_workers
     }
@@ -284,12 +304,88 @@ impl RuntimeStats {
         self.0.online_workers
     }
 
+    pub fn online_workers_floor(&self) -> u32 {
+        self.0.online_workers_floor
+    }
+
+    pub fn online_workers_min(&self) -> u32 {
+        self.0.online_workers_min
+    }
+
+    pub fn online_workers_max(&self) -> u32 {
+        self.0.online_workers_max
+    }
+
     pub fn active_nodes(&self) -> u32 {
         self.0.active_nodes
     }
 
+    pub fn dynamic_workers(&self) -> bool {
+        self.0.dynamic_workers != 0
+    }
+
+    pub fn worker_rings(&self) -> bool {
+        self.0.worker_rings != 0
+    }
+
+    pub fn worker_rings_multishot(&self) -> bool {
+        self.0.worker_rings_multishot != 0
+    }
+
+    pub fn lockfree_normq(&self) -> bool {
+        self.0.lockfree_normq != 0
+    }
+
+    pub fn huge_alloc(&self) -> bool {
+        self.0.huge_alloc != 0
+    }
+
+    pub fn sqpoll(&self) -> bool {
+        self.0.sqpoll != 0
+    }
+
     pub fn queue_overflows(&self) -> u64 {
         self.0.queue_overflows
+    }
+
+    pub fn overflow_depth(&self) -> u64 {
+        self.0.overflow_depth
+    }
+
+    pub fn opaque_block_ns(&self) -> u64 {
+        self.0.opaque_block_ns
+    }
+
+    pub fn opaque_block_samples(&self) -> u64 {
+        self.0.opaque_block_samples
+    }
+
+    pub fn opaque_block_max_ns(&self) -> u64 {
+        self.0.opaque_block_max_ns
+    }
+
+    pub fn opaque_enter_wait_ns(&self) -> u64 {
+        self.0.opaque_enter_wait_ns
+    }
+
+    pub fn opaque_enter_wait_samples(&self) -> u64 {
+        self.0.opaque_enter_wait_samples
+    }
+
+    pub fn opaque_enter_wait_max_ns(&self) -> u64 {
+        self.0.opaque_enter_wait_max_ns
+    }
+
+    pub fn opaque_leave_wait_ns(&self) -> u64 {
+        self.0.opaque_leave_wait_ns
+    }
+
+    pub fn opaque_leave_wait_samples(&self) -> u64 {
+        self.0.opaque_leave_wait_samples
+    }
+
+    pub fn opaque_leave_wait_max_ns(&self) -> u64 {
+        self.0.opaque_leave_wait_max_ns
     }
 
     pub fn yield_direct_attempts(&self) -> u64 {
@@ -298,6 +394,30 @@ impl RuntimeStats {
 
     pub fn yield_direct_fast_hits(&self) -> u64 {
         self.0.yield_direct_fast_hits
+    }
+
+    pub fn yield_direct_locked_hits(&self) -> u64 {
+        self.0.yield_direct_locked_hits
+    }
+
+    pub fn yield_direct_fail_context(&self) -> u64 {
+        self.0.yield_direct_fail_context
+    }
+
+    pub fn yield_direct_fail_policy(&self) -> u64 {
+        self.0.yield_direct_fail_policy
+    }
+
+    pub fn yield_direct_fail_no_work(&self) -> u64 {
+        self.0.yield_direct_fail_no_work
+    }
+
+    pub fn yield_direct_fail_self(&self) -> u64 {
+        self.0.yield_direct_fail_self
+    }
+
+    pub fn yield_direct_fail_push(&self) -> u64 {
+        self.0.yield_direct_fail_push
     }
 }
 

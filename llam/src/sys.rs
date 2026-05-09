@@ -51,9 +51,19 @@ pub type llam_fd_t = usize;
 pub type llam_fd_t = c_int;
 
 #[cfg(windows)]
+pub type llam_handle_t = *mut c_void;
+#[cfg(not(windows))]
+pub type llam_handle_t = c_int;
+
+#[cfg(windows)]
 pub const LLAM_INVALID_FD: llam_fd_t = !0usize;
 #[cfg(not(windows))]
 pub const LLAM_INVALID_FD: llam_fd_t = -1;
+
+#[cfg(windows)]
+pub const LLAM_INVALID_HANDLE: llam_handle_t = !0usize as llam_handle_t;
+#[cfg(not(windows))]
+pub const LLAM_INVALID_HANDLE: llam_handle_t = -1;
 
 #[repr(C)]
 pub struct llam_task_t {
@@ -327,6 +337,7 @@ extern "C" {
     ) -> c_int;
 
     pub fn llam_read(fd: llam_fd_t, buf: *mut c_void, count: size_t) -> ssize_t;
+    pub fn llam_read_handle(handle: llam_handle_t, buf: *mut c_void, count: size_t) -> ssize_t;
     pub fn llam_read_when_ready(
         fd: llam_fd_t,
         buf: *mut c_void,
@@ -334,6 +345,7 @@ extern "C" {
         timeout_ms: c_int,
     ) -> ssize_t;
     pub fn llam_write(fd: llam_fd_t, buf: *const c_void, count: size_t) -> ssize_t;
+    pub fn llam_write_handle(handle: llam_handle_t, buf: *const c_void, count: size_t) -> ssize_t;
     pub fn llam_read_owned(
         fd: llam_fd_t,
         max_count: size_t,
@@ -357,6 +369,12 @@ extern "C" {
         timeout_ms: c_int,
         revents: *mut c_short,
     ) -> c_int;
+    pub fn llam_poll_handle(
+        handle: llam_handle_t,
+        events: c_short,
+        timeout_ms: c_int,
+        revents: *mut c_short,
+    ) -> c_int;
 
     pub fn llam_now_ns() -> u64;
     pub fn llam_task_id(task: *const llam_task_t) -> u64;
@@ -367,4 +385,15 @@ extern "C" {
 
 pub fn fd_is_invalid(fd: llam_fd_t) -> bool {
     fd == LLAM_INVALID_FD
+}
+
+pub fn handle_is_invalid(handle: llam_handle_t) -> bool {
+    #[cfg(windows)]
+    {
+        handle.is_null() || handle == LLAM_INVALID_HANDLE
+    }
+    #[cfg(not(windows))]
+    {
+        handle == LLAM_INVALID_HANDLE
+    }
 }

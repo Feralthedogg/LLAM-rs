@@ -6,7 +6,7 @@ End users normally depend on `llam`, not on this crate directly:
 
 ```toml
 [dependencies]
-llam = "0.1.3"
+llam = "0.1.4"
 ```
 
 `llam` re-exports:

@@ -51,6 +51,10 @@ fn public_struct_layout_is_c_abi_sane() {
 #[test]
 fn fd_sentinel_matches_platform_contract() {
     assert!(sys::fd_is_invalid(sys::LLAM_INVALID_FD));
+    assert!(sys::handle_is_invalid(sys::LLAM_INVALID_HANDLE));
     #[cfg(not(windows))]
-    assert_eq!(sys::LLAM_INVALID_FD, -1);
+    {
+        assert_eq!(sys::LLAM_INVALID_FD, -1);
+        assert_eq!(sys::LLAM_INVALID_HANDLE, -1);
+    }
 }

@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const DEFAULT_LLAM_VERSION: &str = "1.0.0";
+const DEFAULT_LLAM_VERSION: &str = "1.0.1";
 const DEFAULT_BASE_URL: &str = "https://github.com/Feralthedogg/LLAM/releases/download";
 
 fn main() {
@@ -131,7 +131,7 @@ fn install_sdk(repo_root: &Path, out_dir: &Path, prefix: &Path) {
         .or_else(|_| env::var("LLAM_INSTALL_VERSION"))
         .unwrap_or_else(|_| DEFAULT_LLAM_VERSION.to_string());
     let base_url = env::var("LLAM_SYS_INSTALL_BASE_URL")
-        .unwrap_or_else(|_| format!("{DEFAULT_BASE_URL}/{version}"));
+        .unwrap_or_else(|_| format!("{DEFAULT_BASE_URL}/{}", release_tag(&version)));
     let target = env::var("LLAM_SYS_INSTALL_TARGET").unwrap_or_else(|_| default_install_target());
     let script = installer_script(repo_root, out_dir, &version);
 
@@ -199,11 +199,19 @@ fn installer_script(repo_root: &Path, out_dir: &Path, version: &str) -> PathBuf 
     }
 
     let url = if cfg!(windows) {
-        format!("{DEFAULT_BASE_URL}/{version}/install.ps1")
+        format!("{DEFAULT_BASE_URL}/{}/install.ps1", release_tag(version))
     } else {
-        format!("{DEFAULT_BASE_URL}/{version}/install.sh")
+        format!("{DEFAULT_BASE_URL}/{}/install.sh", release_tag(version))
     };
     download_installer(&url, out_dir)
+}
+
+fn release_tag(version: &str) -> String {
+    if version.starts_with('v') {
+        version.to_string()
+    } else {
+        format!("v{version}")
+    }
 }
 
 fn is_url(path: &OsStr) -> bool {

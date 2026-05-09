@@ -10,7 +10,7 @@ checksum = "68ab91017fe16c622486840e4c83c9a37afeff978bd239b5293d61ece587de66"
 
 [[package]]
 name = "llam"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "libc",
  "llam-macros",
@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "llam-macros"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "proc-macro2",
  "quote",

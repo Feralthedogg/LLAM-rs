@@ -300,10 +300,37 @@ impl<T> Drop for __PendingSend<T> {
 
 #[doc(hidden)]
 pub unsafe fn __select_raw(ops: &mut [sys::llam_select_op_t], deadline_ns: u64) -> Result<usize> {
+    select_raw(ops, deadline_ns).map(|result| result.selected)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RawSelectResult {
+    pub selected: usize,
+    pub result_errno: i32,
+}
+
+/// Run LLAM's raw channel select over caller-built C select operations.
+///
+/// This is intentionally unsafe because `llam_select_op_t` contains raw
+/// channel pointers, send payload pointers, and receive output pointers. Most
+/// Rust code should prefer `llam::select!` or `Select`.
+///
+/// # Safety
+///
+/// Every operation in `ops` must reference a live LLAM channel. Send payload
+/// pointers and receive output pointers must remain valid until this function
+/// returns, and the caller remains responsible for ownership transfer.
+pub unsafe fn select_raw(
+    ops: &mut [sys::llam_select_op_t],
+    deadline_ns: u64,
+) -> Result<RawSelectResult> {
     let mut selected = 0usize;
     let rc = sys::llam_channel_select(ops.as_mut_ptr(), ops.len(), deadline_ns, &mut selected);
     if rc == 0 {
-        Ok(selected)
+        Ok(RawSelectResult {
+            selected,
+            result_errno: ops.get(selected).map_or(0, |op| op.result_errno),
+        })
     } else {
         Err(Error::last())
     }
@@ -407,7 +434,12 @@ impl<'a, R: 'a> Select<'a, R> {
         self.default = Some(Box::new(on_default));
     }
 
-    pub fn run(mut self) -> R {
+    pub fn run(self) -> R {
+        self.try_run()
+            .unwrap_or_else(|error| panic!("LLAM select failed: {error}"))
+    }
+
+    pub fn try_run(mut self) -> Result<R> {
         assert!(
             !self.ops.is_empty(),
             "LLAM select requires at least one recv or send arm"
@@ -428,18 +460,18 @@ impl<'a, R: 'a> Select<'a, R> {
         match unsafe { __select_raw(&mut self.ops, deadline) } {
             Ok(index) => {
                 let arm = self.arms.swap_remove(index);
-                arm.complete()
+                Ok(arm.complete())
             }
             Err(error) if error.is_timed_out() => {
                 if let Some(default) = self.default.take() {
-                    default()
+                    Ok(default())
                 } else if let Some((_, after)) = self.after.take() {
-                    after()
+                    Ok(after())
                 } else {
-                    panic!("LLAM select failed: {error}");
+                    Err(error)
                 }
             }
-            Err(error) => panic!("LLAM select failed: {error}"),
+            Err(error) => Err(error),
         }
     }
 }

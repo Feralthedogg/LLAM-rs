@@ -21,6 +21,10 @@ tasks, channels, `select!`, sleeps, socket I/O, mutexes, condition variables,
 blocking offload, and diagnostics. Underneath, managed LLAM tasks park
 cooperatively so the runtime can keep OS worker threads busy.
 
+`llam` 0.1.4 requires LLAM C SDK 1.0.1 or newer. The build script installs
+1.0.1 by default unless `LLAM_SYS_INSTALL_VERSION`, `LLAM_SYS_PREFIX`, or
+`LLAM_SYS_LIB_DIR` is provided.
+
 No `async`, no `await`, no executor handles.
 
 ## Install
@@ -28,14 +32,14 @@ No `async`, no `await`, no executor handles.
 Add the crate:
 
 ```bash
-cargo add llam@0.1.3
+cargo add llam@0.1.4
 ```
 
 Or edit `Cargo.toml`:
 
 ```toml
 [dependencies]
-llam = "0.1.3"
+llam = "0.1.4"
 ```
 
 Build normally:
@@ -71,8 +75,11 @@ cargo test
 | macOS x86_64 | kqueue | Supported |
 | Windows x86_64 | IOCP | Supported |
 
-Unix file wrappers are Unix-only. Windows sockets are Winsock `SOCKET`s, not
-POSIX file descriptors.
+Unix-domain sockets are Unix-only. Windows sockets are Winsock `SOCKET`s, not
+POSIX file descriptors. `llam::fs::File` is available on Windows through LLAM's
+blocking offload path for ordinary sequential files. Raw overlapped
+pipe/device/custom HANDLE integrations can use `llam::io::Handle` plus
+`read_handle`, `write_handle`, and `poll_handle`.
 
 ## Runtime Model
 
@@ -98,6 +105,11 @@ fn main() -> llam::Result<()> {
 
 The `#[llam::main]` function body, or the closure passed to `run`, becomes the
 first managed task. Tasks spawned from there are scheduled by the LLAM runtime.
+
+`Runtime::builder().create_handle()` exposes LLAM's low-level runtime handle API
+for experiments and future multi-runtime work. The safe high-level APIs still
+target the active/default LLAM runtime, so application code should prefer
+`run`, `run_with_profile`, or `Runtime::builder().run(...)`.
 
 ## Runtime Entry Macros
 
@@ -153,6 +165,53 @@ fn main() -> llam::Result<()> {
     })
 }
 ```
+
+## Runtime Profiles
+
+Profiles are high-level runtime presets. They map to the C runtime's
+`llam_runtime_profile_t` values and can be selected with `#[llam::main]`,
+`#[llam::test]`, `llam::run_with_profile`, or `Runtime::builder().profile(...)`.
+
+| Rust value | Attribute string | Intended use |
+| --- | --- | --- |
+| `llam::Profile::Balanced` | `"balanced"` | Default profile. Good general-purpose scheduling and I/O behavior. |
+| `llam::Profile::ReleaseFast` | `"release_fast"` | Fewer diagnostic checks and lower overhead for benchmark/release-style runs. |
+| `llam::Profile::DebugSafe` | `"debug_safe"` | More conservative debug/safety behavior for tests and failure investigation. |
+| `llam::Profile::IoLatency` | `"io_latency"` | I/O-oriented server/client workloads where wakeup and completion latency matter. |
+
+Attribute form:
+
+```rust
+#[llam::main(profile = "io_latency")]
+fn main() -> llam::Result<()> {
+    Ok(())
+}
+```
+
+Expression form:
+
+```rust
+#[llam::main(profile = llam::Profile::ReleaseFast)]
+fn main() -> llam::Result<()> {
+    Ok(())
+}
+```
+
+Builder form:
+
+```rust
+fn main() -> llam::Result<()> {
+    llam::Runtime::builder()
+        .profile(llam::Profile::IoLatency)
+        .dynamic_workers(true)
+        .lockfree_normq(true)
+        .run(|| Ok(()))
+}
+```
+
+The builder also exposes lower-level knobs such as deterministic mode, forced
+yield intervals, idle spin timing, SQPOLL CPU selection, worker rings, dynamic
+workers, huge allocation, and raw experimental flags.
 
 ## Key Features
 
@@ -241,6 +300,79 @@ fn main() -> llam::Result<()> {
 }
 ```
 
+Use `CancelScope` when several tasks should share a cancellation token:
+
+```rust
+fn main() -> llam::Result<()> {
+    llam::run(|| {
+        let scope = llam::CancelScope::new()?;
+        let token = scope.token();
+
+        let task = scope.try_spawn(move || {
+            while !token.is_cancelled() {
+                llam::task::yield_now();
+            }
+            "stopped"
+        })?;
+
+        scope.cancel()?;
+        assert_eq!(task.join().expect("join failed"), "stopped");
+        Ok(())
+    })
+}
+```
+
+`CancelScope::new()` cancels on drop. `CancelScope::detached()` creates a scope
+that only cancels when `cancel()` is called. The scope is a cancellation helper,
+not a nursery: keep and join `JoinHandle`s when task completion matters. If
+`try_spawn_with` receives options that already contain a cancellation token, the
+scope token is used.
+
+Use `scope` or `try_scope` for structured tasks that must finish before the
+caller continues. Scoped tasks may borrow from the caller:
+
+```rust
+fn main() -> llam::Result<()> {
+    llam::run(|| {
+        let name = String::from("llam");
+        let len = llam::try_scope(|scope| {
+            let task = scope.spawn(|| name.len());
+            task.join().expect("scoped task failed")
+        })?;
+        assert_eq!(len, 4);
+        Ok(())
+    })
+}
+```
+
+Use `nursery` when the group should also have a shared cancellation token:
+
+```rust
+fn main() -> llam::Result<()> {
+    llam::run(|| {
+        llam::nursery(|nursery| {
+            let token = nursery.token();
+            let task = nursery.try_spawn(move || {
+                while !token.is_cancelled() {
+                    llam::task::yield_now();
+                }
+                "stopped"
+            })?;
+
+            nursery.cancel()?;
+            assert_eq!(task.join().expect("join failed"), "stopped");
+            Ok(())
+        })?;
+        Ok(())
+    })
+}
+```
+
+Unjoined scoped or nursery tasks are joined automatically before the scope
+returns. `nursery` requests cancellation before joining children when the
+closure returns `Err` or panics. Call `nursery.cancel()` explicitly for
+long-running workers that should stop on normal scope exit.
+
 Detach a fire-and-forget task:
 
 ```rust
@@ -308,6 +440,10 @@ fn main() -> llam::Result<()> {
     })
 }
 ```
+
+`TaskBatch::join()` returns the typed values and stops on the first task error.
+Use `TaskBatch::join_results()` when each task result should be inspected
+independently.
 
 ## Channels
 
@@ -459,6 +595,47 @@ let ready = llam::select! {
 ```
 
 `select!` accepts either one `after(...)` arm or one `default` arm, not both.
+Use `try_select!` when backend errors should be returned instead of panicking:
+
+```rust
+let value = llam::try_select! {
+    recv(rx) -> value => value?,
+    default => 0,
+}?;
+```
+
+Low-level integrations can call the raw C select surface through
+`llam::channel::select_raw`. This is unsafe because the caller owns all raw
+pointers in `llam::sys::llam_select_op_t`.
+
+```rust
+let raw = unsafe { llam::sys::llam_channel_create(1) };
+assert!(!raw.is_null());
+
+let value = Box::into_raw(Box::new(42u32)).cast();
+unsafe {
+    assert_eq!(llam::sys::llam_channel_send(raw, value), 0);
+}
+
+let mut out = std::ptr::null_mut();
+let mut ops = [llam::sys::llam_select_op_t {
+    kind: llam::sys::LLAM_SELECT_OP_RECV,
+    reserved0: 0,
+    channel: raw,
+    send_value: std::ptr::null_mut(),
+    recv_out: &mut out,
+    result_errno: 0,
+}];
+
+let selected = unsafe { llam::channel::select_raw(&mut ops, u64::MAX)? };
+assert_eq!(selected.selected, 0);
+assert_eq!(selected.result_errno, 0);
+assert_eq!(unsafe { *Box::from_raw(out.cast::<u32>()) }, 42);
+
+unsafe {
+    let _ = llam::sys::llam_channel_destroy(raw);
+}
+```
 
 ## Time
 
@@ -619,6 +796,36 @@ fn main() -> llam::Result<()> {
 }
 ```
 
+## Wrapping Existing Standard Sockets
+
+LLAM-rs can take ownership of existing standard sockets and switch them to
+nonblocking mode. This is useful when another library performs bind/connect but
+you still want LLAM-aware I/O afterwards.
+
+```rust
+let std_listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+let listener = llam::net::TcpListener::from_std(std_listener)?;
+
+let std_stream = std::net::TcpStream::connect(listener.local_addr()?)?;
+let mut stream = llam::net::TcpStream::from_std(std_stream)?;
+```
+
+UDP and Unix sockets have the same shape:
+
+```rust
+let std_udp = std::net::UdpSocket::bind("127.0.0.1:0")?;
+let udp = llam::net::UdpSocket::from_std(std_udp)?;
+```
+
+```rust
+#[cfg(unix)]
+{
+    let std_listener = std::os::unix::net::UnixListener::bind("/tmp/llam.sock")?;
+    let listener = llam::net::UnixListener::from_std(std_listener)?;
+    drop(listener);
+}
+```
+
 ## UDP
 
 Connected UDP sockets use LLAM's read/write path.
@@ -643,6 +850,26 @@ fn main() -> llam::Result<()> {
 }
 ```
 
+Unconnected UDP uses `send_to` and `recv_from`. The wrapper waits for readiness
+through LLAM when the socket would otherwise block.
+
+```rust
+fn main() -> llam::Result<()> {
+    llam::run_with_profile(llam::Profile::IoLatency, || {
+        let a = llam::net::UdpSocket::bind("127.0.0.1:0")?;
+        let b = llam::net::UdpSocket::bind("127.0.0.1:0")?;
+
+        a.send_to(b"datagram", b.local_addr()?)?;
+
+        let mut buf = [0u8; 64];
+        let (n, peer) = b.recv_from(&mut buf)?;
+
+        println!("received {:?} from {peer}", &buf[..n]);
+        Ok(())
+    })
+}
+```
+
 ## Raw I/O
 
 `llam::io` exposes LLAM-aware descriptor/socket operations for integrations
@@ -658,6 +885,13 @@ let revents = llam::io::poll_fd(fd, llam::io::READABLE, 1000)?;
 println!("written = {written}, revents = {revents}");
 ```
 
+Accept with peer address:
+
+```rust
+let accepted = llam::io::accept_with_addr(listener_fd)?;
+println!("accepted fd={:?} peer={:?}", accepted.fd, accepted.addr);
+```
+
 Owned buffers:
 
 ```rust
@@ -670,10 +904,9 @@ EOF or zero-byte reads return `Ok(None)` for owned-buffer reads.
 
 ## Files
 
-Unix file wrappers are available through `llam::fs::File`.
+File wrappers are available through `llam::fs::File`.
 
 ```rust
-#[cfg(unix)]
 fn read_file() -> std::io::Result<String> {
     use std::io::Read;
 
@@ -682,6 +915,31 @@ fn read_file() -> std::io::Result<String> {
     file.read_to_string(&mut text)?;
     Ok(text)
 }
+```
+
+Unix file wrappers use LLAM fd operations. Windows file wrappers use
+`llam::blocking::call` around standard file handles so Rust `Read`/`Write`
+offset semantics remain predictable. Use raw `llam::io::{read_handle,
+write_handle, poll_handle}` for explicitly overlapped HANDLE integrations.
+
+Raw HANDLE integration:
+
+```rust
+#[cfg(windows)]
+fn probe_handle(file: &std::fs::File) -> llam::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+
+    let handle = file.as_raw_handle() as llam::io::Handle;
+    let ready = llam::io::poll_handle(handle, llam::io::READABLE, 0)?;
+    println!("handle ready={}", ready.revents);
+    Ok(())
+}
+```
+
+Run the Windows-only raw HANDLE example with:
+
+```bash
+cargo run -p llam --example windows_handle_io
 ```
 
 ## Task-Local Storage
@@ -702,10 +960,19 @@ fn main() -> llam::Result<()> {
 
         assert_eq!(value, "scoped");
         assert_eq!(key.get_cloned()?.as_deref(), Some("root"));
+
+        assert_eq!(key.replace("next".to_string())?.as_deref(), Some("root"));
+        assert!(key.is_set()?);
+        assert_eq!(key.get_cloned_or_default()?, "next");
         Ok(())
     })
 }
 ```
+
+`with()` and `bind()` are nest-safe: they restore the previous value when the
+temporary value leaves scope. Use `replace()` when the previous value should be
+recovered instead of dropped. A `TaskLocalGuard` can also be restored explicitly
+with `restore()` or cleared with `clear()`.
 
 If task-local values own resources, call `take()` or `clear()` before task exit.
 The C runtime stores raw pointers and does not provide a destructor hook.
@@ -746,11 +1013,31 @@ fn main() -> llam::Result<()> {
     let stats = runtime.stats()?;
     println!("ctx switches = {}", stats.ctx_switches());
     println!("yields = {}", stats.yields());
+    println!("io submits = {}", stats.io_submits());
+    println!("active workers = {}", stats.active_workers());
 
     runtime.shutdown();
     Ok(())
 }
 ```
+
+The safe `RuntimeStats` wrapper exposes getters for the full LLAM 1.0 stats
+struct:
+
+| Group | Getters |
+| --- | --- |
+| Scheduling | `ctx_switches`, `yields`, `parks`, `wakes`, `steals`, `migrations` |
+| Blocking | `blocking_calls`, `blocking_completions` |
+| I/O | `io_submits`, `io_submit_calls`, `io_submit_syscalls`, `io_completions` |
+| Idle spin | `idle_polls`, `idle_spin_loops`, `idle_spin_hits`, `idle_spin_fallbacks`, `idle_spin_ns` |
+| Workers | `active_workers`, `online_workers`, `online_workers_floor`, `online_workers_min`, `online_workers_max`, `active_nodes` |
+| Runtime flags | `dynamic_workers`, `worker_rings`, `worker_rings_multishot`, `lockfree_normq`, `huge_alloc`, `sqpoll` |
+| Queues | `queue_overflows`, `overflow_depth` |
+| Opaque blocking | `opaque_block_ns`, `opaque_block_samples`, `opaque_block_max_ns`, `opaque_enter_wait_ns`, `opaque_enter_wait_samples`, `opaque_enter_wait_max_ns`, `opaque_leave_wait_ns`, `opaque_leave_wait_samples`, `opaque_leave_wait_max_ns` |
+| Direct yield handoff | `yield_direct_attempts`, `yield_direct_fast_hits`, `yield_direct_locked_hits`, `yield_direct_fail_context`, `yield_direct_fail_policy`, `yield_direct_fail_no_work`, `yield_direct_fail_self`, `yield_direct_fail_push` |
+
+`stats.raw()` returns the underlying `llam::sys::llam_runtime_stats_t` for
+advanced consumers that need exact ABI field access.
 
 Write stats JSON on Unix:
 
@@ -772,7 +1059,7 @@ Write stats JSON on Unix:
 | `LLAM_SYS_LIB_NAME` | Link name. Default: `llam_runtime`. |
 | `LLAM_SYS_LINK_KIND` | Cargo link kind. Default: `static`. |
 | `LLAM_SYS_INSTALL_PREFIX` | Override the automatic install prefix. |
-| `LLAM_SYS_INSTALL_VERSION` | LLAM release version. Default: `1.0.0`. |
+| `LLAM_SYS_INSTALL_VERSION` | LLAM release version. Default: `1.0.1`. |
 | `LLAM_SYS_INSTALL_TARGET` | Explicit release target. Examples: `macos-aarch64`, `macos-x86_64`, `linux-x86_64`, `linux-aarch64`, `windows-x86_64`. |
 | `LLAM_SYS_INSTALL_BASE_URL` | Release asset base URL. |
 | `LLAM_SYS_INSTALL_SCRIPT` | Local path or URL for `install.sh` / `install.ps1`. |

@@ -13,6 +13,9 @@ boundaries:
 - Runtime initialization and shutdown: wrapped by `Runtime` and `RuntimeHandle`.
 - Task trampolines: `Box<F>` is moved into C, recovered exactly once, and panic
   payloads are caught before crossing the C ABI.
+- Structured scopes: scoped task closures may borrow from the caller, but
+  `scope`, `try_scope`, and `nursery` join all unjoined scoped tasks before the
+  borrowed stack frame can return.
 - Blocking callbacks: callback result is boxed and recovered by the waiting
   task.
 - Channels/select: typed values are boxed before being sent as `void *`; failed
@@ -29,12 +32,14 @@ boundaries:
 
 Current limitations:
 
-- `llam::fs::File` is Unix-only because Windows `llam_fd_t` is a Winsock
-  `SOCKET`, not a file `HANDLE`.
-- `llam::net::UdpSocket` uses LLAM read/write only for connected UDP sockets.
-  Unconnected `recv_from`/`send_to` are intentionally not exposed yet.
-- `llam::select!` supports arbitrary receive/send arms plus one `after(...)` or
-  one `default` arm. It intentionally omits Go-style fallthrough and reflection.
+- Windows `llam_fd_t` is a Winsock `SOCKET`, not a file `HANDLE`.
+  `llam::fs::File` is available on Windows through LLAM blocking offload so
+  ordinary sequential-file offsets stay Rust-compatible. Raw overlapped HANDLE
+  integrations are exposed through `llam::io::{read_handle, write_handle,
+  poll_handle}` and use the C runtime's HANDLE APIs.
+- `llam::select!` and `llam::try_select!` support arbitrary receive/send arms
+  plus one `after(...)` or one `default` arm. They intentionally omit Go-style
+  fallthrough and reflection.
 - LLAM 1.x is still process-singleton at the C runtime layer, so Rust tests use
   a global test lock through `llam::test(...)`.
 
@@ -43,5 +48,7 @@ Regression coverage:
 - `llam/tests/layout.rs` validates runtime-reported ABI struct sizes against
   Rust layouts.
 - `llam/tests/runtime.rs` covers spawn/join, channel receive/send select,
-  task-local values, stats JSON, TCP connect, connected UDP, Unix sockets, and
-  Unix file wrappers.
+  task-local values, stats JSON, TCP connect, connected and unconnected UDP,
+  structured scopes, Unix sockets, and file wrappers.
+- `llam/tests/windows_handle_io.rs` covers raw overlapped HANDLE read/write on
+  native Windows CI.
